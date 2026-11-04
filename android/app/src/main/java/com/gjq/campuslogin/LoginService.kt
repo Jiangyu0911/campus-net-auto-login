@@ -66,8 +66,9 @@ class LoginService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         stopping = false
         // 只有"用户/开机主动启动"才立刻亮出通知；系统重启(sticky)和心跳唤醒都静默
+        // 只有"用户/开机主动启动"且开了常驻图标，才立刻亮出通知；其余静默
         val showNow = intent != null && !intent.getBooleanExtra(EXTRA_QUIET, false)
-        if (showNow) ensureForeground(State.WORKING, "守护已启动，正在检查…")
+        if (showNow && prefs.stateIcon) ensureForeground(State.WORKING, "守护已启动，正在检查…")
 
         registerNetworkCallback()
         GuardAlarm.schedule(this)
@@ -214,11 +215,17 @@ class LoginService : Service() {
     private fun notifyEvent(state: State, title: String, text: String, clearAfterMs: Long) {
         main.post {
             if (stopping) return@post
-            // 常驻模式：任何状态都改写同一枚图标；非常驻模式：只有出问题才留下
-            if (prefs.stateIcon || state != State.OK || clearAfterMs == 0L) {
+            if (prefs.stateIcon) {
+                // 常驻模式：任何状态都改写同一枚图标
                 ensureForeground(state, "$title｜$text")
-            } else {
-                showTransient(state, title, text, clearAfterMs.coerceAtLeast(OK_MS))
+                return@post
+            }
+            // 仅异常模式：处理中不打扰（否则会一直挂着"检测中"），
+            // 需要人管的问题常驻，其余（连上/断开）短暂提示后自动消失
+            when {
+                state == State.WORKING -> Unit
+                clearAfterMs == 0L -> ensureForeground(state, "$title｜$text")
+                else -> showTransient(state, title, text, clearAfterMs)
             }
         }
     }
@@ -319,6 +326,8 @@ class LoginService : Service() {
             .setShowWhen(false)
         @Suppress("DEPRECATION")
         builder.setPriority(Notification.PRIORITY_LOW)
+        // 让整条通知按状态染色：支持的 ROM 上下拉就是绿/琥珀/红，不支持则无副作用
+        builder.setColorized(true)
         if (autoClearMs > 0L) builder.setTimeoutAfter(autoClearMs)
         return builder.build()
     }
