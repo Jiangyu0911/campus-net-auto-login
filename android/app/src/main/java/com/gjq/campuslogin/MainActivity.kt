@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         }
 
         col.addView(title("校园网自动登录", 24f, "#0D47A1"))
-        col.addView(caption("只在校园网内工作：绿✓=已连接，红⚠=有问题；离开校园网自动停止，不占后台"))
+        col.addView(caption("只在校园网内工作：绿✓=已连接，红✕=有问题；离开校园网自动停止，不占后台"))
 
         col.addView(label("学号 / 工号"))
         etAccount = field(prefs.account, "例如 20230000000")
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
         col.addView(row4)
 
         btnNotifyMode = Button(this).apply {
-            text = "状态图标：常驻显示（绿✓ / 红⚠）"
+            text = "状态图标：常驻显示（绿✓ / 红✕）"
             setOnClickListener { toggleNotifyMode() }
         }
         col.addView(btnNotifyMode)
@@ -305,7 +305,7 @@ class MainActivity : Activity() {
     private fun toggleNotifyMode() {
         prefs.stateIcon = !prefs.stateIcon
         toast(
-            if (prefs.stateIcon) "已改为常驻状态图标：绿✓正常 / 红⚠异常"
+            if (prefs.stateIcon) "已改为常驻状态图标：绿✓正常 / 红✕异常"
             else "已改为仅异常时提示"
         )
         // 立刻生效：让服务按新模式重发一次通知
@@ -350,7 +350,7 @@ class MainActivity : Activity() {
         }
         btnSpeed.text = if (prefs.speedEnabled) "关闭网速通知" else "开启网速通知"
         btnNotifyMode.text =
-            if (prefs.stateIcon) "状态图标：常驻显示（绿✓ / 红⚠）" else "状态图标：仅异常时显示"
+            if (prefs.stateIcon) "状态图标：常驻显示（绿✓ / 红✕）" else "状态图标：仅异常时显示"
     }
 
     // ---------------------------------------------------------------- 权限 / 杂项

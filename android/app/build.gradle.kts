@@ -11,21 +11,17 @@ android {
         applicationId = "com.gjq.campuslogin"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     signingConfigs {
-        // 工程根目录自带 debug.keystore 时优先用它（不依赖 %USERPROFILE%\.android\debug.keystore）；
-        // 仓库里不带 keystore，clone 下来会走系统默认调试签名。
-        val localKeystore = rootProject.file("debug.keystore")
-        if (localKeystore.exists()) {
-            getByName("debug") {
-                storeFile = localKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
+        // 用工程内自带的调试签名，避免依赖 %USERPROFILE%\.android\debug.keystore
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 

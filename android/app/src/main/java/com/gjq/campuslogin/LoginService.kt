@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  *
  * 通知图标带状态：
  *  - 正常：绿色 ✓（Status.OK）
- *  - 处理中/异常：琥珀色/红色 ⚠（WORKING / WARN）
+ *  - 处理中：琥珀色 ⚠；异常：红色 ✕（WORKING / WARN）
  * 状态栏图标本身被系统统一染成单色，所以这里同时用"形状 + setColor + 标题符号"
  * 三种方式区分，一眼能看出好坏。
  */
@@ -107,7 +107,7 @@ class LoginService : Service() {
                 prefs.lastStatus = "网络已断开"
                 if (wasConnected) {
                     LogStore.add(this@LoginService, "网络断开")
-                    notifyEvent(State.WARN, "⚠️ 校园网已断开", "网络连接已断开", WARN_MS)
+                    notifyEvent(State.WARN, "❌ 校园网已断开", "网络连接已断开", WARN_MS)
                 }
                 // 稍等几秒再判一次：如果是 WiFi 抖动/漫游，会自己恢复；
                 // 真离开了校园网，checkNetwork 里的门禁会把服务停掉。
@@ -180,14 +180,14 @@ class LoginService : Service() {
                     LogStore.add(ctx, "登录失败：${result.title} | ${result.raw.take(300)}")
                     setStatus("登录失败：${result.title}")
                     // 失败是"需要人管"的状态，常驻红图标直到下次成功
-                    notifyEvent(State.WARN, "⚠️ 登录失败：${result.title}", "点开查看日志", 0L)
+                    notifyEvent(State.WARN, "❌ 登录失败：${result.title}", "点开查看日志", 0L)
                 }
             } catch (t: Throwable) {
                 LogStore.add(ctx, "异常：${t.javaClass.simpleName} ${t.message}")
                 setStatus("异常：${t.message}")
                 notifyEvent(
                     State.WARN,
-                    "⚠️ 自动登录异常",
+                    "❌ 自动登录异常",
                     "${t.javaClass.simpleName}：${t.message ?: "未知错误"}",
                     WARN_MS
                 )
@@ -275,7 +275,7 @@ class LoginService : Service() {
                 "校园网状态",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "守护状态提示：绿色✓=正常，红色⚠=异常"
+                description = "守护状态提示：绿色✓=正常，红色✕=异常"
                 setShowBadge(false)
                 enableVibration(false)
                 setSound(null, null)
@@ -306,7 +306,7 @@ class LoginService : Service() {
         val (icon, color) = when (state) {
             State.OK -> R.drawable.ic_stat_ok to COLOR_OK
             State.WORKING -> R.drawable.ic_stat_warn to COLOR_WORKING
-            State.WARN -> R.drawable.ic_stat_warn to COLOR_WARN
+            State.WARN -> R.drawable.ic_stat_err to COLOR_WARN
         }
         builder.setContentTitle(title)
             .setContentText(text)
