@@ -69,7 +69,7 @@ class LoginService : Service() {
         // 只有"用户/开机主动启动"且开了常驻图标，才立刻亮出通知；其余静默
         val showNow = intent != null && !intent.getBooleanExtra(EXTRA_QUIET, false)
         val force = intent != null && intent.getBooleanExtra(EXTRA_FORCE, false)
-        if (showNow && prefs.notifyAlways) ensureForeground(State.WORKING, "守护已启动，正在检查…")
+        if (showNow) ensureForeground(State.WORKING, "守护已启动，正在检查…")
         if (force) CampusWidget.push(this, CampusWidget.S_WORK, "正在连接…", "正在检查校园网")
 
         registerNetworkCallback()
@@ -227,23 +227,9 @@ class LoginService : Service() {
     private fun notifyEvent(state: State, title: String, text: String, clearAfterMs: Long) {
         main.post {
             if (stopping) return@post
-            // 静默模式（0）：通知整体隐藏，状态只看桌面小组件
-            if (!prefs.notifyOn) {
-                ensureForeground(state, "$title｜$text")
-                return@post
-            }
-            if (prefs.notifyAlways) {
-                // 常驻模式：任何状态都改写同一枚图标
-                ensureForeground(state, "$title｜$text")
-                return@post
-            }
-            // 仅异常模式：处理中不打扰（否则会一直挂着"检测中"），
-            // 需要人管的问题常驻，其余（连上/断开）短暂提示后自动消失
-            when {
-                state == State.WORKING -> Unit
-                clearAfterMs == 0L -> ensureForeground(state, "$title｜$text")
-                else -> showTransient(state, title, text, clearAfterMs)
-            }
+            // 只有"异常"才打扰用户：正常/处理中一律走静默通道（用户看不到），
+            // 但服务仍保持前台，不会被系统随手回收。
+            ensureForeground(state, "$title｜$text")
         }
     }
 
@@ -280,17 +266,6 @@ class LoginService : Service() {
         }
     }
 
-    /** 一次性通知：摘掉前台状态，几秒后自动消失，也能被手动划掉 */
-    private fun showTransient(state: State, title: String, text: String, clearAfterMs: Long) {
-        if (foreground) {
-            stopForeground(STOP_FOREGROUND_DETACH)
-            foreground = false
-        }
-        val n = buildNotification(state, title, text, ongoing = false, autoClearMs = clearAfterMs)
-        runCatching {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, n)
-        }
-    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -337,7 +312,7 @@ class LoginService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, if (prefs.notifyOn) CHANNEL_ID else CHANNEL_SILENT)
+            Notification.Builder(this, if (prefs.notifyOn && state == State.WARN) CHANNEL_ID else CHANNEL_SILENT)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)

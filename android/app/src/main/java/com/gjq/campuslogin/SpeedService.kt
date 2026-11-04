@@ -30,8 +30,8 @@ class SpeedService : Service() {
         /** 亮屏时每秒刷新 */
         private const val INTERVAL_SCREEN_ON = 1000L
 
-        /** 息屏时降到 3 秒，省电 */
-        private const val INTERVAL_SCREEN_OFF = 3000L
+        /** 息屏时降到 10 秒，省电（小组件灭屏时也没人看） */
+        private const val INTERVAL_SCREEN_OFF = 10_000L
 
         fun start(ctx: Context) {
             val i = Intent(ctx, SpeedService::class.java)

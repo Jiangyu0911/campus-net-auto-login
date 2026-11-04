@@ -18,7 +18,7 @@ class Prefs(ctx: Context) {
         set(v) = ed().putString("password", v).apply()
 
     var suffix: String
-        get() = sp.getString("suffix", "@unicom") ?: "@unicom"
+        get() = sp.getString("suffix", "") ?: ""
         set(v) = ed().putString("suffix", v.trim()).apply()
 
     var portal: String
@@ -50,16 +50,16 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("speedEnabled", false)
         set(v) = ed().putBoolean("speedEnabled", v).apply()
 
-    /** 0 = 静默（不显示任何通知，只看小组件）；1 = 仅异常时提示；2 = 常驻状态图标 */
-    var notifyMode: Int
-        get() = sp.getInt("notifyMode", if (sp.getBoolean("stateIcon", true)) 2 else 1)
-        set(v) = ed().putInt("notifyMode", v.coerceIn(0, 2)).apply()
+    /** 上一次检查时是否在校园网（用来决定心跳间隔：在校 5 分钟，不在 30 分钟） */
+    var onCampusHint: Boolean
+        get() = sp.getBoolean("onCampusHint", false)
+        set(v) = ed().putBoolean("onCampusHint", v).apply()
 
-    /** 是否需要显示通知 */
-    val notifyOn: Boolean get() = notifyMode > 0
+    /** true = 只在出异常时通知（默认）；false = 完全不显示通知，状态只看桌面小组件 */
+    var notifyOn: Boolean
+        get() = sp.getBoolean("notifyOn", true)
+        set(v) = ed().putBoolean("notifyOn", v).apply()
 
-    /** 是否常驻显示（否则只有异常才提示） */
-    val notifyAlways: Boolean get() = notifyMode == 2
 
     // ---------------------------------------------------------------- 桌面小组件
 

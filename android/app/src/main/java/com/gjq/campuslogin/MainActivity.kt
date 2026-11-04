@@ -97,8 +97,8 @@ class MainActivity : Activity() {
         etPassword = field(prefs.password, "校园网密码", password = true)
         col.addView(etPassword)
 
-        col.addView(label("运营商后缀"))
-        etSuffix = field(prefs.suffix, "@unicom")
+        col.addView(label("运营商后缀（一般留空）"))
+        etSuffix = field(prefs.suffix, "留空即可")
         col.addView(etSuffix)
 
         col.addView(label("门户地址"))
@@ -156,11 +156,17 @@ class MainActivity : Activity() {
         col.addView(row4)
 
         btnNotifyMode = Button(this).apply {
-            text = "通知：常驻显示（绿✓ / 红✕）"
+            text = "通知：仅在异常时提醒"
             setOnClickListener { toggleNotifyMode() }
         }
         col.addView(btnNotifyMode)
         col.addView(caption("桌面小组件：长按桌面空白 → 小组件 → 选「校园网状态」拖出来，可自由拉伸；点「连接」一键登录"))
+
+        val btnMuteAll = Button(this).apply {
+            text = "一键关闭全部通知"
+            setOnClickListener { muteAllNotifications() }
+        }
+        col.addView(btnMuteAll)
 
         tvStatus = TextView(this).apply {
             textSize = 14f
@@ -224,7 +230,7 @@ class MainActivity : Activity() {
     /** 依次尝试常见后缀，命中即停，避免无意义地反复打门户 */
     private fun sweepSuffix() {
         saveFields()
-        val candidates = listOf("@unicom", "@lt", "@dx", "@telecom", "@cmcc", "")
+        val candidates = listOf("", "@unicom", "@lt", "@dx", "@telecom", "@cmcc")
         tvStatus.text = "正在逐个尝试后缀…"
         Thread {
             val sb = StringBuilder()
@@ -303,20 +309,20 @@ class MainActivity : Activity() {
         refreshStatus()
     }
 
-    /** 通知模式循环：常驻 → 仅异常 → 不显示（只看小组件） */
+    /** 一键静音：守护通知 + 网速通知全关，状态只看桌面小组件 */
+    private fun muteAllNotifications() {
+        prefs.notifyOn = false
+        prefs.speedEnabled = false
+        runCatching { SpeedService.stop(this) }
+        if (prefs.autoEnabled) runCatching { LoginService.start(this, force = false) }
+        toast("已关闭全部通知；状态看桌面小组件，随时可再打开")
+        refreshStatus()
+    }
+
+    /** 通知开关：正常时不打扰，只有出异常才提醒 */
     private fun toggleNotifyMode() {
-        prefs.notifyMode = when (prefs.notifyMode) {
-            2 -> 1
-            1 -> 0
-            else -> 2
-        }
-        toast(
-            when (prefs.notifyMode) {
-                2 -> "通知：常驻状态图标（绿✓正常 / 红✕异常）"
-                1 -> "通知：仅异常时提示"
-                else -> "通知：不显示，状态看桌面小组件"
-            }
-        )
+        prefs.notifyOn = !prefs.notifyOn
+        toast(if (prefs.notifyOn) "通知：仅在异常时提醒" else "通知：已关闭，状态看桌面小组件")
         // 立刻生效：让服务按新模式重发一次通知
         if (prefs.autoEnabled) runCatching { LoginService.start(this, force = false) }
         refreshStatus()
@@ -344,11 +350,7 @@ class MainActivity : Activity() {
         runCatching { CampusWidget.render(this) }
         val guard = if (prefs.autoEnabled) "开启" else "关闭"
         val watch = if (prefs.speedEnabled) "开启" else "关闭"
-        val noti = when (prefs.notifyMode) {
-            2 -> "常驻状态图标"
-            1 -> "仅异常时提示"
-            else -> "不显示（只看小组件）"
-        }
+        val noti = if (prefs.notifyOn) "仅在异常时提醒" else "不显示（只看小组件）"
         tvStatus.text = buildString {
             append("守护状态：").append(guard).append("（仅校园网内运行）").append('\n')
             append("网速通知：").append(watch).append('\n')
@@ -364,11 +366,7 @@ class MainActivity : Activity() {
         }
         btnSpeed.text = if (prefs.speedEnabled) "关闭网速通知" else "开启网速通知"
         btnNotifyMode.text =
-            when (prefs.notifyMode) {
-            2 -> "通知：常驻显示（绿✓ / 红✕）"
-            1 -> "通知：仅异常时提示"
-            else -> "通知：不显示（只看小组件）"
-        }
+            if (prefs.notifyOn) "通知：仅在异常时提醒" else "通知：不显示（只看小组件）"
     }
 
     // ---------------------------------------------------------------- 权限 / 杂项

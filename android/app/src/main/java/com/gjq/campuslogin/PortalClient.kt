@@ -46,7 +46,7 @@ object PortalClient {
      * 门户是否可达 —— 只用来判断"是不是在校园网里"，不做任何登录动作。
      * 校园网外的机器访问不到 10.10.31.5 这个私有地址，所以超时就等于"不在场"。
      */
-    fun portalReachable(ctx: Context, p: Prefs, timeoutMs: Int = 2500): Boolean {
+    fun portalReachable(ctx: Context, p: Prefs, timeoutMs: Int = 1500): Boolean {
         val net = wifiNetworkOrNull(ctx) ?: return false
         val host = p.portal.trim().ifBlank { "10.10.31.5" }
         for (port in listOf(p.port, 801, 80).filter { it > 0 }.distinct()) {
