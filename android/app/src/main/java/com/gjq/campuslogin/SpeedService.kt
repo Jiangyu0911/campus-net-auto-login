@@ -55,6 +55,9 @@ class SpeedService : Service() {
     private var speedRx = 0L
     private var speedTx = 0L
 
+    /** 每 N 次采样检查一次是否还连着 WiFi，避免离开校园网后还占着后台 */
+    private var gateTick = 0
+
     private val ticker = object : Runnable {
         override fun run() {
             sample()
@@ -103,6 +106,11 @@ class SpeedService : Service() {
 
     private fun sample() {
         if (!prefs.speedEnabled) {
+            shutdown()
+            return
+        }
+        // 离开 WiFi 就没有"校园网"可言了，直接收工（由守护/心跳在回到校园网时重新拉起）
+        if (++gateTick % 15 == 0 && !CampusNet.isOnWifi(this)) {
             shutdown()
             return
         }

@@ -21,12 +21,14 @@ import java.util.concurrent.Executors
 /**
  * 守护服务。
  *
- * 通知策略（默认"连上后自动清除"）：
- *  - 连上 / 重连成功 → 一条"已连接"通知，12 秒后自动消失
- *  - 断网 / 掉线 / 运行异常 → 一条警告通知，20 秒后自动消失
- *  - 登录失败 → 转前台常驻，直到下次登录成功（问题没解决就一直提示）
+ * 只在校园网里工作：不在校园网（没连 WiFi，或门户 10.10.31.5 不可达）时
+ * 立即自我了断 —— 不检测、不轮询、不留通知、不占后台。
  *
- * 撤下前台后服务仍在后台跑，靠 START_STICKY + 10 分钟心跳闹钟续命。
+ * 通知图标带状态：
+ *  - 正常：绿色 ✓（Status.OK）
+ *  - 处理中/异常：琥珀色/红色 ⚠（WORKING / WARN）
+ * 状态栏图标本身被系统统一染成单色，所以这里同时用"形状 + setColor + 标题符号"
+ * 三种方式区分，一眼能看出好坏。
  */
 class LoginService : Service() {
 
@@ -45,6 +47,9 @@ class LoginService : Service() {
     @Volatile
     private var busy = false
 
+    @Volatile
+    private var stopping = false
+
     private val tick = object : Runnable {
         override fun run() {
             checkNetwork()
@@ -59,15 +64,16 @@ class LoginService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // 只有"用户/开机主动启动"才立刻亮出通知；系统重启(sticky)和心跳闹钟都静默
+        stopping = false
+        // 只有"用户/开机主动启动"才立刻亮出通知；系统重启(sticky)和心跳唤醒都静默
         val showNow = intent != null && !intent.getBooleanExtra(EXTRA_QUIET, false)
-        if (showNow) ensureForeground("守护已启动，正在检查…")
+        if (showNow) ensureForeground(State.WORKING, "守护已启动，正在检查…")
 
         registerNetworkCallback()
         GuardAlarm.schedule(this)
 
         main.removeCallbacks(tick)
-        main.postDelayed(tick, 3000L)
+        main.postDelayed(tick, 1500L)
         return START_STICKY
     }
 
@@ -81,6 +87,7 @@ class LoginService : Service() {
             }
         }
         callback = null
+        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
         super.onDestroy()
     }
 
@@ -90,18 +97,21 @@ class LoginService : Service() {
         if (callback != null) return
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                LogStore.add(this@LoginService, "检测到网络可用，2 秒后检查")
-                main.postDelayed({ checkNetwork() }, 2000L)
+                LogStore.add(this@LoginService, "网络可用，稍后检查")
+                main.postDelayed({ checkNetwork() }, 1500L)
             }
 
             override fun onLost(network: Network) {
                 val wasConnected = connected
                 connected = false
-                prefs.lastStatus = "网络已断开，等待重连"
+                prefs.lastStatus = "网络已断开"
                 if (wasConnected) {
                     LogStore.add(this@LoginService, "网络断开")
-                    notifyEvent("⚠ 校园网已断开", "网络连接已断开，正在等待重连…", WARN_MS)
+                    notifyEvent(State.WARN, "⚠️ 校园网已断开", "网络连接已断开", WARN_MS)
                 }
+                // 稍等几秒再判一次：如果是 WiFi 抖动/漫游，会自己恢复；
+                // 真离开了校园网，checkNetwork 里的门禁会把服务停掉。
+                main.postDelayed({ checkNetwork() }, 3000L)
             }
         }
         runCatching {
@@ -113,14 +123,24 @@ class LoginService : Service() {
     // ------------------------------------------------------------------ 核心流程
 
     private fun checkNetwork() {
-        if (busy) return
+        if (busy || stopping) return
         busy = true
         val ctx = this
 
         worker.execute {
             try {
+                if (stopping) return@execute
                 if (!prefs.autoEnabled) {
                     setStatus("自动登录已关闭")
+                    pauseSelf()
+                    return@execute
+                }
+
+                // ---- 门禁：不在校园网就什么都不做 ----
+                if (!CampusNet.isCampus(ctx, prefs)) {
+                    LogStore.add(ctx, "不在校园网，暂停守护")
+                    setStatus("不在校园网，已暂停")
+                    pauseSelf()
                     return@execute
                 }
 
@@ -137,10 +157,11 @@ class LoginService : Service() {
                 if (dropped) {
                     LogStore.add(ctx, "已连上但检测到掉线，重新登录")
                     setStatus("掉线，正在重新登录…")
-                    notifyEvent("⚠ 校园网已断开", "认证失效，正在重新登录…", WARN_MS)
+                    notifyEvent(State.WORKING, "⚠️ 认证失效", "正在重新登录…", WARN_MS)
                 } else {
                     LogStore.add(ctx, "未认证，开始登录")
                     setStatus("正在登录…")
+                    notifyEvent(State.WORKING, "正在登录…", "正在向门户提交认证", WORKING_MS)
                 }
 
                 var result = PortalClient.login(ctx, prefs)
@@ -158,14 +179,15 @@ class LoginService : Service() {
                 } else {
                     LogStore.add(ctx, "登录失败：${result.title} | ${result.raw.take(300)}")
                     setStatus("登录失败：${result.title}")
-                    // 失败是"需要人管"的状态，转常驻，别让它自动消失
-                    main.post { ensureForeground("登录失败：${result.title}") }
+                    // 失败是"需要人管"的状态，常驻红图标直到下次成功
+                    notifyEvent(State.WARN, "⚠️ 登录失败：${result.title}", "点开查看日志", 0L)
                 }
             } catch (t: Throwable) {
                 LogStore.add(ctx, "异常：${t.javaClass.simpleName} ${t.message}")
                 setStatus("异常：${t.message}")
                 notifyEvent(
-                    "⚠ 自动登录异常",
+                    State.WARN,
+                    "⚠️ 自动登录异常",
                     "${t.javaClass.simpleName}：${t.message ?: "未知错误"}",
                     WARN_MS
                 )
@@ -180,16 +202,23 @@ class LoginService : Service() {
         if (connected) return
         connected = true
         val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        notifyEvent("✓ 校园网已连接", "$reason · $stamp", OK_MS)
+        notifyEvent(State.OK, "✅ 校园网已连接", "$reason · $stamp", OK_MS)
     }
 
-    /** 统一出口：常驻模式改写常驻通知，自动清除模式发一次性通知 */
-    private fun notifyEvent(title: String, text: String, clearAfterMs: Long) {
+    /**
+     * 统一出口。
+     * - stateIcon = 常驻（默认）：直接改写常驻通知，图标即为当前状态
+     * - stateIcon = 关闭：只有出问题时提示，正常时静静消失
+     * - clearAfterMs = 0 表示"这是需要人管的问题"，一直显示
+     */
+    private fun notifyEvent(state: State, title: String, text: String, clearAfterMs: Long) {
         main.post {
-            if (prefs.keepForeground) {
-                ensureForeground(text)
+            if (stopping) return@post
+            // 常驻模式：任何状态都改写同一枚图标；非常驻模式：只有出问题才留下
+            if (prefs.stateIcon || state != State.OK || clearAfterMs == 0L) {
+                ensureForeground(state, "$title｜$text")
             } else {
-                showTransient(title, text, clearAfterMs)
+                showTransient(state, title, text, clearAfterMs.coerceAtLeast(OK_MS))
             }
         }
     }
@@ -198,11 +227,25 @@ class LoginService : Service() {
         prefs.lastStatus = text
     }
 
+    /** 离开校园网 / 关掉自动登录：撤掉通知、停掉服务，但保留心跳闹钟 */
+    private fun pauseSelf() {
+        if (stopping) return
+        stopping = true
+        main.post {
+            main.removeCallbacks(tick)
+            runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            foreground = false
+            runCatching { SpeedService.stop(this) }
+            stopSelf()
+        }
+    }
+
     // ------------------------------------------------------------------ 通知
 
-    /** 常驻（前台服务），用于登录中 / 登录失败 */
-    private fun ensureForeground(text: String) {
-        val n = buildNotification("校园网自动登录", text, ongoing = true)
+    /** 常驻（前台服务）：图标即状态 */
+    private fun ensureForeground(state: State, text: String) {
+        val n = buildNotification(state, "校园网自动登录", text, ongoing = true)
         runCatching {
             if (!foreground) {
                 startForeground(NOTIFICATION_ID, n)
@@ -214,12 +257,12 @@ class LoginService : Service() {
     }
 
     /** 一次性通知：摘掉前台状态，几秒后自动消失，也能被手动划掉 */
-    private fun showTransient(title: String, text: String, clearAfterMs: Long) {
+    private fun showTransient(state: State, title: String, text: String, clearAfterMs: Long) {
         if (foreground) {
             stopForeground(STOP_FOREGROUND_DETACH)
             foreground = false
         }
-        val n = buildNotification(title, text, ongoing = false, autoClearMs = clearAfterMs)
+        val n = buildNotification(state, title, text, ongoing = false, autoClearMs = clearAfterMs)
         runCatching {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, n)
         }
@@ -229,10 +272,10 @@ class LoginService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "校园网守护",
+                "校园网状态",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "登录状态提示（连接成功/断开后会自行消失）"
+                description = "守护状态提示：绿色✓=正常，红色⚠=异常"
                 setShowBadge(false)
                 enableVibration(false)
                 setSound(null, null)
@@ -242,6 +285,7 @@ class LoginService : Service() {
     }
 
     private fun buildNotification(
+        state: State,
         title: String,
         text: String,
         ongoing: Boolean,
@@ -259,18 +303,28 @@ class LoginService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val (icon, color) = when (state) {
+            State.OK -> R.drawable.ic_stat_ok to COLOR_OK
+            State.WORKING -> R.drawable.ic_stat_warn to COLOR_WORKING
+            State.WARN -> R.drawable.ic_stat_warn to COLOR_WARN
+        }
         builder.setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(icon)
+            .setColor(color)
             .setContentIntent(pi)
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-
+        @Suppress("DEPRECATION")
+        builder.setPriority(Notification.PRIORITY_LOW)
         if (autoClearMs > 0L) builder.setTimeoutAfter(autoClearMs)
         return builder.build()
     }
+
+    /** 通知的三种状态：正常、处理中、异常 */
+    private enum class State { OK, WORKING, WARN }
 
     companion object {
         private const val CHANNEL_ID = "campus_guard"
@@ -282,6 +336,14 @@ class LoginService : Service() {
 
         /** 断开 / 异常通知停留多久 */
         private const val WARN_MS = 20_000L
+
+        /** "正在登录…"停留多久 */
+        private const val WORKING_MS = 15_000L
+
+        /** 状态图标颜色 */
+        private const val COLOR_OK = 0xFF2E7D32.toInt()
+        private const val COLOR_WORKING = 0xFFF9A825.toInt()
+        private const val COLOR_WARN = 0xFFC62828.toInt()
 
         const val EXTRA_QUIET = "quiet"
 
@@ -301,9 +363,15 @@ class LoginService : Service() {
             }
         }
 
+        /** 暂停（离开校园网）：停服务但保留心跳，回到校园网会自动再起 */
+        fun pause(ctx: Context) {
+            runCatching { ctx.stopService(Intent(ctx, LoginService::class.java)) }
+        }
+
+        /** 彻底停止（用户手动关闭）：连心跳一起取消 */
         fun stop(ctx: Context) {
             GuardAlarm.cancel(ctx)
-            ctx.stopService(Intent(ctx, LoginService::class.java))
+            pause(ctx)
         }
     }
 }

@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         }
 
         col.addView(title("校园网自动登录", 24f, "#0D47A1"))
-        col.addView(caption("连上校园网后自动完成 10.10.31.5 门户认证；常驻通知表示守护在跑"))
+        col.addView(caption("只在校园网内工作：绿✓=已连接，红⚠=有问题；离开校园网自动停止，不占后台"))
 
         col.addView(label("学号 / 工号"))
         etAccount = field(prefs.account, "例如 20230000000")
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
         col.addView(row4)
 
         btnNotifyMode = Button(this).apply {
-            text = "登录通知：连上后自动清除"
+            text = "状态图标：常驻显示（绿✓ / 红⚠）"
             setOnClickListener { toggleNotifyMode() }
         }
         col.addView(btnNotifyMode)
@@ -303,10 +303,10 @@ class MainActivity : Activity() {
     }
 
     private fun toggleNotifyMode() {
-        prefs.keepForeground = !prefs.keepForeground
+        prefs.stateIcon = !prefs.stateIcon
         toast(
-            if (prefs.keepForeground) "已改为常驻通知（更稳，但一直显示）"
-            else "已改为连上后自动清除"
+            if (prefs.stateIcon) "已改为常驻状态图标：绿✓正常 / 红⚠异常"
+            else "已改为仅异常时提示"
         )
         // 立刻生效：让服务按新模式重发一次通知
         if (prefs.autoEnabled) runCatching { LoginService.start(this) }
@@ -334,11 +334,11 @@ class MainActivity : Activity() {
         runCatching { Traffic.poll(prefs) }
         val guard = if (prefs.autoEnabled) "开启" else "关闭"
         val watch = if (prefs.speedEnabled) "开启" else "关闭"
-        val noti = if (prefs.keepForeground) "常驻" else "连上后自动清除"
+        val noti = if (prefs.stateIcon) "常驻状态图标" else "仅异常时提示"
         tvStatus.text = buildString {
-            append("守护状态：").append(guard).append('\n')
+            append("守护状态：").append(guard).append("（仅校园网内运行）").append('\n')
             append("网速通知：").append(watch).append('\n')
-            append("登录通知：").append(noti).append('\n')
+            append("状态图标：").append(noti).append('\n')
             append("今日  ↓").append(Traffic.size(prefs.dayRx))
             append("  ↑").append(Traffic.size(prefs.dayTx)).append('\n')
             append("本月  ↓").append(Traffic.size(prefs.monthRx))
@@ -350,7 +350,7 @@ class MainActivity : Activity() {
         }
         btnSpeed.text = if (prefs.speedEnabled) "关闭网速通知" else "开启网速通知"
         btnNotifyMode.text =
-            if (prefs.keepForeground) "登录通知：常驻显示" else "登录通知：连上后自动清除"
+            if (prefs.stateIcon) "状态图标：常驻显示（绿✓ / 红⚠）" else "状态图标：仅异常时显示"
     }
 
     // ---------------------------------------------------------------- 权限 / 杂项

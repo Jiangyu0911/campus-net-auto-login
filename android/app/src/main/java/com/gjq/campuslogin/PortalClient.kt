@@ -39,6 +39,26 @@ object PortalClient {
         return false
     }
 
+    /** 当前是否连着 WiFi（不区分是哪个网络） */
+    fun onWifi(ctx: Context): Boolean = wifiNetworkOrNull(ctx) != null
+
+    /**
+     * 门户是否可达 —— 只用来判断"是不是在校园网里"，不做任何登录动作。
+     * 校园网外的机器访问不到 10.10.31.5 这个私有地址，所以超时就等于"不在场"。
+     */
+    fun portalReachable(ctx: Context, p: Prefs, timeoutMs: Int = 2500): Boolean {
+        val net = wifiNetworkOrNull(ctx) ?: return false
+        val host = p.portal.trim().ifBlank { "10.10.31.5" }
+        for (port in listOf(p.port, 801, 80).filter { it > 0 }.distinct()) {
+            val r = fetch(
+                "http://$host:$port/eportal/portal/page/loadConfig?program_index=",
+                net, timeoutMs, timeoutMs + 1000
+            )
+            if (r.code in 200..399) return true
+        }
+        return false
+    }
+
     fun login(ctx: Context, p: Prefs, suffixOverride: String? = null): PortalResult {
         val account = p.account.trim()
         if (account.isEmpty() || p.password.isEmpty()) {

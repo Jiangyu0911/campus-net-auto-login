@@ -50,10 +50,10 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("speedEnabled", false)
         set(v) = ed().putBoolean("speedEnabled", v).apply()
 
-    /** true = 守卫通知常驻；false = 连上后自动清除（默认） */
-    var keepForeground: Boolean
-        get() = sp.getBoolean("keepForeground", false)
-        set(v) = ed().putBoolean("keepForeground", v).apply()
+    /** true = 在校园网时常驻一枚状态图标（绿✓/红⚠）；false = 只有异常才提示 */
+    var stateIcon: Boolean
+        get() = sp.getBoolean("stateIcon", true)
+        set(v) = ed().putBoolean("stateIcon", v).apply()
 
     // ---------------------------------------------------------------- 流量统计
 
