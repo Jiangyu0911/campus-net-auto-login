@@ -90,7 +90,7 @@ class MainActivity : Activity() {
         col.addView(caption("只在校园网内工作：绿✓=已连接，红✕=有问题；离开校园网自动停止，不占后台"))
 
         col.addView(label("学号 / 工号"))
-        etAccount = field(prefs.account, "例如 20230000000")
+        etAccount = field(prefs.account, "学号 / 工号")
         col.addView(etAccount)
 
         col.addView(label("密码"))
