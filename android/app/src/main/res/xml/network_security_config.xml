@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 校园网门户是明文 HTTP（10.10.31.5:801），必须放行 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

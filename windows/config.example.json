@@ -1,0 +1,19 @@
+﻿{
+  "_说明": "校园网自动登录配置。把 account / password 填成你自己的，然后保存为 config.json（本文件可直接改名使用）。",
+
+  "account": "20230000000",
+  "password": "在这里填你的密码",
+
+  "suffix": "@unicom",
+  "_suffix说明": "运营商后缀。你的账号在门户上是 20230000000@unicom 这种形式：联通填 @unicom，电信填 @telecom，移动填 @cmcc，校园自有网络留空字符串 \"\"。留空时脚本会尝试自动从门户在线记录里推断。",
+
+  "portal": "10.10.31.5",
+  "httpPort": 801,
+
+  "terminalType": "1",
+  "_terminalType说明": "1 = 电脑，2 = 手机。用电脑登录就填 1。",
+
+  "timeoutSeconds": 8,
+  "retryCount": 2,
+  "verifyAfterLogin": true
+}

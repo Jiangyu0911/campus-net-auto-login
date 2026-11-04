@@ -1,0 +1,24 @@
+# --- Android / Gradle ---
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+android/.idea/
+android/*.iml
+.gradle-home/
+
+# 签名文件（自己生成，不入库）
+*.keystore
+*.jks
+
+# --- 运行时产物 ---
+windows/config.json
+windows/logs/
+*.log
+*.apk
+
+# --- 系统 ---
+.DS_Store
+Thumbs.db
+desktop.ini
