@@ -29,9 +29,9 @@
         </activity>
 
         <service
-            android:name=".LoginService"
+            android:name=".LoginJob"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".SpeedService"

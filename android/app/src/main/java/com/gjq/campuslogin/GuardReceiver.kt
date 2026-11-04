@@ -7,56 +7,22 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * 校园网"到场"检测器。省电是这里的第一原则：
+ * 校园网"到场"触发器。收到信号只做一件事：派一个 Job 去干活。
  *
- * 触发来源：
- *  - 系统网络变化广播（CONNECTIVITY_CHANGE / WIFI_STATE_CHANGE）—— 连上 WiFi 时立即响应
- *  - 心跳闹钟 —— 兜底：在校园网每 5 分钟，**不在校园网时每 30 分钟且不唤醒设备**
- *
- * 每次先花 0 成本判断"有没有连 WiFi"：
- *  - 没连 WiFi：直接停掉一切，只把心跳拉长到 30 分钟，不发任何网络请求
- *  - 连了 WiFi：才去探一次门户；在校园网→拉起守护，不在→停掉并拉长心跳
+ * 用 JobScheduler 而不是前台服务，所以**全程不会有任何常驻通知**。
+ * 真正的判断（有没有连 WiFi、在不在校园网）都在 [LoginOnce] 里，
+ * 那里会顺手把心跳间隔调成合适的值。
  */
 class GuardReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = Prefs(context)
         if (!prefs.autoEnabled) {
-            LoginService.stop(context)
+            LoginJob.cancel(context)
             GuardAlarm.cancel(context)
+            LoginOnce.clearWarn(context)
             return
         }
-
-        // 广播里做网络探测必须异步，否则会卡住主线程
-        val pending = goAsync()
-        Thread {
-            try {
-                // 第一步只读系统状态，几乎零成本：没连 WiFi 就彻底休息
-                if (!CampusNet.isOnWifi(context)) {
-                    prefs.onCampusHint = false
-                    LoginService.pause(context)
-                    SpeedService.stop(context)
-                    GuardAlarm.scheduleAway(context)
-                    return@Thread
-                }
-
-                if (CampusNet.isCampus(context, prefs)) {
-                    prefs.onCampusHint = true
-                    LoginService.startQuiet(context)
-                    if (prefs.speedEnabled) runCatching { SpeedService.start(context) }
-                    GuardAlarm.scheduleCampus(context)
-                } else {
-                    // 连着 WiFi 但不是校园网（家里/宿舍路由器）：停服务，心跳拉长
-                    prefs.onCampusHint = false
-                    LoginService.pause(context)
-                    SpeedService.stop(context)
-                    GuardAlarm.scheduleAway(context)
-                }
-            } catch (_: Throwable) {
-                // 探测失败就当不在校园网，下一次心跳再说
-            } finally {
-                runCatching { pending.finish() }
-            }
-        }.start()
+        LoginJob.schedule(context)
     }
 }
 

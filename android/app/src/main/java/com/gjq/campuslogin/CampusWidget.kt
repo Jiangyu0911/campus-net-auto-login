@@ -14,7 +14,7 @@ import java.util.Locale
 /**
  * 桌面小组件：一眼看状态，一点就连。
  *
- * - 状态与文案由 [LoginService] / [SpeedService] 写入 [Prefs]，这里只负责渲染
+ * - 状态与文案由 [LoginOnce] / [SpeedService] 写入 [Prefs]，这里只负责渲染
  * - 点卡片空白处打开 App，点「连接」直接触发一次登录
  * - 不自己轮询（省电），所有刷新都由服务或心跳驱动
  */
@@ -63,17 +63,18 @@ class CampusWidget : AppWidgetProvider() {
             rv.setInt(R.id.widget_root, "setBackgroundResource", bg)
             rv.setTextViewText(R.id.widget_title, p.widgetTitle)
 
-            val sub = buildString {
-                if (p.widgetSpeed.isNotEmpty()) {
-                    append(p.widgetSpeed).append(" · ")
-                }
-                append(p.widgetDetail)
-                val at = p.widgetAt
-                if (at > 0L && p.widgetState != S_WORK) {
-                    append("  ").append(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at)))
-                }
+            // 只保留一行有用信息：有网速就显示网速，没有就把这行藏起来
+            val sub = if (p.widgetState == S_OK && p.widgetSpeed.isNotEmpty()) {
+                p.widgetSpeed
+            } else {
+                p.widgetDetail
             }
-            rv.setTextViewText(R.id.widget_detail, sub)
+            if (sub.isEmpty()) {
+                rv.setViewVisibility(R.id.widget_detail, android.view.View.GONE)
+            } else {
+                rv.setViewVisibility(R.id.widget_detail, android.view.View.VISIBLE)
+                rv.setTextViewText(R.id.widget_detail, sub)
+            }
             rv.setTextViewText(
                 R.id.widget_btn,
                 when (p.widgetState) {
@@ -116,7 +117,7 @@ class CampusWidget : AppWidgetProvider() {
             // 一点就连：打开自动登录并把账号保存下来，服务自己判断在不在校园网
             val p = Prefs(ctx)
             p.autoEnabled = true
-            runCatching { LoginService.start(ctx, force = true) }
+            runCatching { LoginJob.schedule(ctx) }
                 .onFailure { push(ctx, S_WARN, "启动失败", it.message ?: "") }
             push(ctx, S_WORK, "正在连接…", "正在检查校园网")
             return

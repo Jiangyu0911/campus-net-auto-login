@@ -198,15 +198,15 @@ class MainActivity : Activity() {
         }
         saveFields()
         prefs.autoEnabled = true
-        runCatching { LoginService.start(this) }
-            .onFailure { toast("启动失败：${it.message}") }
+        LoginJob.schedule(this)
         toast("守护已开启")
         refreshStatus()
     }
 
     private fun stopGuard() {
         prefs.autoEnabled = false
-        LoginService.stop(this)
+        LoginJob.cancel(this)
+        LoginOnce.clearWarn(this)
         toast("守护已停止")
         refreshStatus()
     }
@@ -314,7 +314,7 @@ class MainActivity : Activity() {
         prefs.notifyOn = false
         prefs.speedEnabled = false
         runCatching { SpeedService.stop(this) }
-        if (prefs.autoEnabled) runCatching { LoginService.start(this, force = false) }
+        if (prefs.autoEnabled) LoginJob.schedule(this)
         toast("已关闭全部通知；状态看桌面小组件，随时可再打开")
         refreshStatus()
     }
@@ -324,7 +324,7 @@ class MainActivity : Activity() {
         prefs.notifyOn = !prefs.notifyOn
         toast(if (prefs.notifyOn) "通知：仅在异常时提醒" else "通知：已关闭，状态看桌面小组件")
         // 立刻生效：让服务按新模式重发一次通知
-        if (prefs.autoEnabled) runCatching { LoginService.start(this, force = false) }
+        if (prefs.autoEnabled) LoginJob.schedule(this)
         refreshStatus()
     }
 

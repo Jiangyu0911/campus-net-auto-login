@@ -19,12 +19,9 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                if (CampusNet.isCampus(context, prefs)) {
-                    LogStore.add(context, "在校园网，拉起守护")
-                    LoginService.startQuiet(context)
-                    if (prefs.speedEnabled) runCatching { SpeedService.start(context) }
-                } else {
-                    LogStore.add(context, "不在校园网，不启动")
+                LoginJob.schedule(context)
+                if (prefs.speedEnabled && CampusNet.isCampus(context, prefs)) {
+                    runCatching { SpeedService.start(context) }
                 }
             } catch (_: Throwable) {
             } finally {
