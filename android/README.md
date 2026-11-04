@@ -2,7 +2,7 @@
 
 Android 端自动完成 `10.10.31.5` 的 Dr.COM ePortal 认证。**已编译好，直接装 APK 即可。**
 
-- 安装包：`campusnet-android\校园网自动登录-v2.4.apk`（863 KB）
+- 安装包：`campusnet-android\校园网自动登录-v2.5.apk`（863 KB）
 - 包名：`com.gjq.campuslogin`
 - 最低支持：Android 8.0（API 26）
 - 目标版本：Android 15（API 35）
