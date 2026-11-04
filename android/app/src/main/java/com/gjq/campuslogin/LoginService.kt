@@ -68,13 +68,15 @@ class LoginService : Service() {
         // 只有"用户/开机主动启动"才立刻亮出通知；系统重启(sticky)和心跳唤醒都静默
         // 只有"用户/开机主动启动"且开了常驻图标，才立刻亮出通知；其余静默
         val showNow = intent != null && !intent.getBooleanExtra(EXTRA_QUIET, false)
-        if (showNow && prefs.stateIcon) ensureForeground(State.WORKING, "守护已启动，正在检查…")
+        val force = intent != null && intent.getBooleanExtra(EXTRA_FORCE, false)
+        if (showNow && prefs.notifyAlways) ensureForeground(State.WORKING, "守护已启动，正在检查…")
+        if (force) CampusWidget.push(this, CampusWidget.S_WORK, "正在连接…", "正在检查校园网")
 
         registerNetworkCallback()
         GuardAlarm.schedule(this)
 
         main.removeCallbacks(tick)
-        main.postDelayed(tick, 1500L)
+        main.postDelayed(tick, if (force) 300L else 1500L)
         return START_STICKY
     }
 
@@ -141,12 +143,14 @@ class LoginService : Service() {
                 if (!CampusNet.isCampus(ctx, prefs)) {
                     LogStore.add(ctx, "不在校园网，暂停守护")
                     setStatus("不在校园网，已暂停")
+                    CampusWidget.push(ctx, CampusWidget.S_IDLE, "不在校园网", "只在校园网内工作")
                     pauseSelf()
                     return@execute
                 }
 
                 if (PortalClient.isOnline(ctx)) {
                     setStatus("已联网 ✓")
+                    CampusWidget.push(ctx, CampusWidget.S_OK, "已连接", "✓ 在线")
                     onConnected("已在线")
                     return@execute
                 }
@@ -158,10 +162,12 @@ class LoginService : Service() {
                 if (dropped) {
                     LogStore.add(ctx, "已连上但检测到掉线，重新登录")
                     setStatus("掉线，正在重新登录…")
+                    CampusWidget.push(ctx, CampusWidget.S_WORK, "正在重连…", "认证失效")
                     notifyEvent(State.WORKING, "⚠️ 认证失效", "正在重新登录…", WARN_MS)
                 } else {
                     LogStore.add(ctx, "未认证，开始登录")
                     setStatus("正在登录…")
+                    CampusWidget.push(ctx, CampusWidget.S_WORK, "正在登录…", prefs.account)
                     notifyEvent(State.WORKING, "正在登录…", "正在向门户提交认证", WORKING_MS)
                 }
 
@@ -176,16 +182,22 @@ class LoginService : Service() {
                 if (result.ok) {
                     LogStore.add(ctx, "登录成功：${result.title}")
                     setStatus("登录成功 ✓ ${result.title}")
+                    CampusWidget.push(ctx, CampusWidget.S_OK, "已连接", "✓ 登录成功")
                     onConnected(if (dropped) "已重新连接" else "登录成功")
                 } else {
                     LogStore.add(ctx, "登录失败：${result.title} | ${result.raw.take(300)}")
                     setStatus("登录失败：${result.title}")
+                    CampusWidget.push(ctx, CampusWidget.S_WARN, "未连接", result.title)
                     // 失败是"需要人管"的状态，常驻红图标直到下次成功
                     notifyEvent(State.WARN, "❌ 登录失败：${result.title}", "点开查看日志", 0L)
                 }
             } catch (t: Throwable) {
                 LogStore.add(ctx, "异常：${t.javaClass.simpleName} ${t.message}")
                 setStatus("异常：${t.message}")
+                CampusWidget.push(
+                    ctx, CampusWidget.S_WARN, "运行异常",
+                    "${t.javaClass.simpleName}：${t.message ?: "未知错误"}"
+                )
                 notifyEvent(
                     State.WARN,
                     "❌ 自动登录异常",
@@ -215,7 +227,12 @@ class LoginService : Service() {
     private fun notifyEvent(state: State, title: String, text: String, clearAfterMs: Long) {
         main.post {
             if (stopping) return@post
-            if (prefs.stateIcon) {
+            // 静默模式（0）：通知整体隐藏，状态只看桌面小组件
+            if (!prefs.notifyOn) {
+                ensureForeground(state, "$title｜$text")
+                return@post
+            }
+            if (prefs.notifyAlways) {
                 // 常驻模式：任何状态都改写同一枚图标
                 ensureForeground(state, "$title｜$text")
                 return@post
@@ -277,6 +294,7 @@ class LoginService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
             val ch = NotificationChannel(
                 CHANNEL_ID,
                 "校园网状态",
@@ -287,7 +305,21 @@ class LoginService : Service() {
                 enableVibration(false)
                 setSound(null, null)
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            nm.createNotificationChannel(ch)
+
+            // 关掉通知时用的静默通道：前台服务必须有通知，但这条用户看不到
+            val silent = NotificationChannel(
+                CHANNEL_SILENT,
+                "校园网状态（静默）",
+                NotificationManager.IMPORTANCE_NONE
+            ).apply {
+                description = "关闭通知时使用：只在桌面小组件里看状态"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(silent)
         }
     }
 
@@ -305,7 +337,7 @@ class LoginService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
+            Notification.Builder(this, if (prefs.notifyOn) CHANNEL_ID else CHANNEL_SILENT)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
@@ -337,6 +369,7 @@ class LoginService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "campus_guard"
+        private const val CHANNEL_SILENT = "campus_guard_silent"
         private const val NOTIFICATION_ID = 1001
         private const val INTERVAL_MS = 5 * 60 * 1000L
 
@@ -355,9 +388,11 @@ class LoginService : Service() {
         private const val COLOR_WARN = 0xFFC62828.toInt()
 
         const val EXTRA_QUIET = "quiet"
+        const val EXTRA_FORCE = "force"
 
-        fun start(ctx: Context) {
+        fun start(ctx: Context, force: Boolean = false) {
             val i = Intent(ctx, LoginService::class.java)
+            if (force) i.putExtra(EXTRA_FORCE, true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ctx.startForegroundService(i)
             } else {

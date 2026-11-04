@@ -156,10 +156,11 @@ class MainActivity : Activity() {
         col.addView(row4)
 
         btnNotifyMode = Button(this).apply {
-            text = "状态图标：常驻显示（绿✓ / 红✕）"
+            text = "通知：常驻显示（绿✓ / 红✕）"
             setOnClickListener { toggleNotifyMode() }
         }
         col.addView(btnNotifyMode)
+        col.addView(caption("桌面小组件：长按桌面空白 → 小组件 → 选「校园网状态」拖出来，可自由拉伸；点「连接」一键登录"))
 
         tvStatus = TextView(this).apply {
             textSize = 14f
@@ -302,14 +303,22 @@ class MainActivity : Activity() {
         refreshStatus()
     }
 
+    /** 通知模式循环：常驻 → 仅异常 → 不显示（只看小组件） */
     private fun toggleNotifyMode() {
-        prefs.stateIcon = !prefs.stateIcon
+        prefs.notifyMode = when (prefs.notifyMode) {
+            2 -> 1
+            1 -> 0
+            else -> 2
+        }
         toast(
-            if (prefs.stateIcon) "已改为常驻状态图标：绿✓正常 / 红✕异常"
-            else "已改为仅异常时提示"
+            when (prefs.notifyMode) {
+                2 -> "通知：常驻状态图标（绿✓正常 / 红✕异常）"
+                1 -> "通知：仅异常时提示"
+                else -> "通知：不显示，状态看桌面小组件"
+            }
         )
         // 立刻生效：让服务按新模式重发一次通知
-        if (prefs.autoEnabled) runCatching { LoginService.start(this) }
+        if (prefs.autoEnabled) runCatching { LoginService.start(this, force = false) }
         refreshStatus()
     }
 
@@ -332,13 +341,18 @@ class MainActivity : Activity() {
     private fun refreshStatus() {
         // 顺手采一次样，保证回到前台时统计是最新的
         runCatching { Traffic.poll(prefs) }
+        runCatching { CampusWidget.render(this) }
         val guard = if (prefs.autoEnabled) "开启" else "关闭"
         val watch = if (prefs.speedEnabled) "开启" else "关闭"
-        val noti = if (prefs.stateIcon) "常驻状态图标" else "仅异常时提示"
+        val noti = when (prefs.notifyMode) {
+            2 -> "常驻状态图标"
+            1 -> "仅异常时提示"
+            else -> "不显示（只看小组件）"
+        }
         tvStatus.text = buildString {
             append("守护状态：").append(guard).append("（仅校园网内运行）").append('\n')
             append("网速通知：").append(watch).append('\n')
-            append("状态图标：").append(noti).append('\n')
+            append("通知：").append(noti).append('\n')
             append("今日  ↓").append(Traffic.size(prefs.dayRx))
             append("  ↑").append(Traffic.size(prefs.dayTx)).append('\n')
             append("本月  ↓").append(Traffic.size(prefs.monthRx))
@@ -350,7 +364,11 @@ class MainActivity : Activity() {
         }
         btnSpeed.text = if (prefs.speedEnabled) "关闭网速通知" else "开启网速通知"
         btnNotifyMode.text =
-            if (prefs.stateIcon) "状态图标：常驻显示（绿✓ / 红✕）" else "状态图标：仅异常时显示"
+            when (prefs.notifyMode) {
+            2 -> "通知：常驻显示（绿✓ / 红✕）"
+            1 -> "通知：仅异常时提示"
+            else -> "通知：不显示（只看小组件）"
+        }
     }
 
     // ---------------------------------------------------------------- 权限 / 杂项

@@ -58,6 +58,20 @@
                 <action android:name="android.net.wifi.STATE_CHANGE" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".CampusWidget"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.gjq.campuslogin.WIDGET_CONNECT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_campus_info" />
+        </receiver>
     </application>
 
 </manifest>

@@ -50,10 +50,40 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("speedEnabled", false)
         set(v) = ed().putBoolean("speedEnabled", v).apply()
 
-    /** true = 在校园网时常驻一枚状态图标（绿✓/红⚠）；false = 只有异常才提示 */
-    var stateIcon: Boolean
-        get() = sp.getBoolean("stateIcon", true)
-        set(v) = ed().putBoolean("stateIcon", v).apply()
+    /** 0 = 静默（不显示任何通知，只看小组件）；1 = 仅异常时提示；2 = 常驻状态图标 */
+    var notifyMode: Int
+        get() = sp.getInt("notifyMode", if (sp.getBoolean("stateIcon", true)) 2 else 1)
+        set(v) = ed().putInt("notifyMode", v.coerceIn(0, 2)).apply()
+
+    /** 是否需要显示通知 */
+    val notifyOn: Boolean get() = notifyMode > 0
+
+    /** 是否常驻显示（否则只有异常才提示） */
+    val notifyAlways: Boolean get() = notifyMode == 2
+
+    // ---------------------------------------------------------------- 桌面小组件
+
+    /** 0=未知/停用 1=已连接 2=处理中 3=异常 */
+    var widgetState: Int
+        get() = sp.getInt("widgetState", 0)
+        set(v) = ed().putInt("widgetState", v).apply()
+
+    var widgetTitle: String
+        get() = sp.getString("widgetTitle", "校园网") ?: "校园网"
+        set(v) = ed().putString("widgetTitle", v).apply()
+
+    var widgetDetail: String
+        get() = sp.getString("widgetDetail", "点「连接」开始") ?: "点「连接」开始"
+        set(v) = ed().putString("widgetDetail", v).apply()
+
+    /** 实时网速那一行，没有就留空 */
+    var widgetSpeed: String
+        get() = sp.getString("widgetSpeed", "") ?: ""
+        set(v) = ed().putString("widgetSpeed", v).apply()
+
+    var widgetAt: Long
+        get() = sp.getLong("widgetAt", 0L)
+        set(v) = ed().putLong("widgetAt", v).apply()
 
     // ---------------------------------------------------------------- 流量统计
 

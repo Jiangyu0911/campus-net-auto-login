@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">校园网自动登录</string>
+    <string name="widget_name">校园网状态</string>
+    <string name="widget_desc">显示校园网连接状态，点一下即可重新登录</string>
 </resources>

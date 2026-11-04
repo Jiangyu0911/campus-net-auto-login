@@ -24,6 +24,7 @@ class SpeedService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "speed"
+        private const val CHANNEL_SILENT = "speed_silent"
         private const val NOTI_ID = 0x5311
 
         /** 亮屏时每秒刷新 */
@@ -57,6 +58,9 @@ class SpeedService : Service() {
 
     /** 每 N 次采样检查一次是否还连着 WiFi，避免离开校园网后还占着后台 */
     private var gateTick = 0
+
+    /** 小组件不需要每秒刷新，每 3 秒推一次就够 */
+    private var widgetTick = 0
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -140,10 +144,20 @@ class SpeedService : Service() {
         runCatching {
             getSystemService(NotificationManager::class.java).notify(NOTI_ID, n)
         }
+        // 桌面小组件：每 3 秒同步一次实时速度
+        if (++widgetTick % 3 == 0) {
+            runCatching {
+                CampusWidget.pushSpeed(
+                    this,
+                    "↓${Traffic.speed(speedRx)} ↑${Traffic.speed(speedTx)}"
+                )
+            }
+        }
     }
 
     private fun shutdown() {
         handler.removeCallbacksAndMessages(null)
+        runCatching { CampusWidget.pushSpeed(this, "") }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -166,6 +180,19 @@ class SpeedService : Service() {
             }
             nm.createNotificationChannel(ch)
         }
+        if (nm.getNotificationChannel(CHANNEL_SILENT) == null) {
+            val ch = NotificationChannel(
+                CHANNEL_SILENT,
+                "实时网速（静默）",
+                NotificationManager.IMPORTANCE_NONE
+            ).apply {
+                description = "关闭通知时使用：速度只显示在桌面小组件"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(ch)
+        }
     }
 
     private fun buildNotification(title: String, text: String): Notification {
@@ -177,7 +204,7 @@ class SpeedService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
+            Notification.Builder(this, if (prefs.notifyOn) CHANNEL_ID else CHANNEL_SILENT)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
