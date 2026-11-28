@@ -26,7 +26,7 @@ LOGFILE=/var/log/campusnet.log
 : "${HTTP_PORT:=801}"
 : "${USER_ACCOUNT:=}"
 : "${USER_PASSWORD:=}"
-: "${USER_SUFFIX:=@unicom}"
+: "${USER_SUFFIX=-}"
 : "${JS_VERSION:=4.1.3}"
 : "${TERMINAL_TYPE:=1}"
 : "${WAN_IF:=wan}"
@@ -149,12 +149,36 @@ get_rcn() {
 }
 
 # ---- 外网是否真的通(判断是否已认证) ----
+# 只认 204: 未认证时门户会劫持任意 http 请求并返回 200/302,
+# 若把 200 当在线, 会在"其实没认证"的状态下永远判在线、再也不登录.
 is_online() {
-    for _u in "http://www.baidu.com" "http://connect.rom.miui.com/generate_204" "http://www.msftconnecttest.com/connecttest.txt"; do
-        _code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 "$_u" 2>/dev/null)
-        [ "$_code" = "200" ] || [ "$_code" = "204" ] && return 0
-    done
-    return 1
+    _code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 \
+        "http://connect.rom.miui.com/generate_204" 2>/dev/null)
+    [ "$_code" = "204" ]
+}
+
+# ---- 策略封禁检测 ----
+# 学校策略拦截时返回里带 tips (实名上网管控/路由器共享).
+# 学校固定"封禁至次日凌晨 3:00", 所以冷静期直接跳到次日 03:05;
+# 固定 6 小时的写法会因"到期即重试→又撞→再推 6 小时"把恢复时间一路推后.
+BAN_FILE=/var/run/campusnet.banned
+ban_active() {
+    [ -f "$BAN_FILE" ] || return 1
+    _until=$(cat "$BAN_FILE" 2>/dev/null)
+    [ -n "$_until" ] && [ "$(date +%s)" -lt "$_until" ]
+}
+set_ban() {
+    _now=$(date +%s)
+    _tomorrow=$(date -d "@$((_now + 86400))" +%Y-%m-%d 2>/dev/null)
+    _until=$(date -d "$_tomorrow 03:05:00" +%s 2>/dev/null)
+    if [ -n "$_until" ] && [ "$_until" -gt "$_now" ]; then
+        echo "$_until" > "$BAN_FILE"
+    else
+        echo $(( _now + 21600 )) > "$BAN_FILE"
+    fi
+}
+clear_ban() {
+    rm -f "$BAN_FILE"
 }
 
 # ---- 拼最终账号 ----
@@ -200,7 +224,10 @@ do_login() {
         _q="$_q&rcn=$_rcn"
 
         log INFO "登录尝试 $_try/$RETRY : 账号=$_acct IP=$_ip MAC=$_mac"
-        _resp=$(curl -s --max-time "$TIMEOUT" -X POST \
+        # 门户 2026-11 升级: 登录接口只接受 GET. POST 一律返回
+        # {"result":0,"msg":"当前页面已超时,请重新刷新页面","ret_code":"1"}
+        # 曾误判为"令牌失效", 实为方法不对.
+        _resp=$(curl -s --max-time "$TIMEOUT" \
             -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" \
             -H "Referer: http://$PORTAL/a70.htm" \
             "http://$PORTAL:$HTTP_PORT/eportal/portal/login?$_q" 2>/dev/null)
@@ -218,6 +245,7 @@ do_login() {
         case "$_resp" in
             *'"result":1'*|*'"result":"ok"'*|*'"ret_code":2'*|*'"ret_code":"2"'*)
                 log OK "登录成功: $(printf '%s' "$_resp" | jsonp_field msg)"
+                clear_ban
                 return 0
                 ;;
         esac
@@ -237,10 +265,11 @@ do_login() {
                 ;;
         esac
 
-        # 策略拦截(路由器/共享 违规封禁) —— 重试无用, 直接退出
+        # 策略拦截(路由器/共享 违规封禁) —— 重试无用, 直接退出并跳到次日 03:05
         case "$_resp" in
             *tips*|*策略*)
-                log ERROR "账号被校园网策略拦截(疑似判定路由器/共享), 请查看门户提示。"
+                set_ban
+                log ERROR "账号被校园网策略拦截(判定路由器/共享), 已进入冷静期, 次日 03:05 后再试。"
                 log ERROR "原文: $(printf '%s' "$_resp" | sed -e 's/.*"msg":"\([^"]*\)".*/\1/' | head -n1)"
                 return 1
                 ;;
@@ -286,6 +315,13 @@ do_monitor() {
     log OK "──────── 校园网监控启动 (间隔 ${CHECK_INTERVAL}s) ────────"
     _was=""
     while true; do
+        # 封禁冷静期: 不探测、不登录, 只等时间过去
+        if ban_active; then
+            _left=$(( $(cat "$BAN_FILE") - $(date +%s) ))
+            log WARN "策略封禁冷静期中, 剩余 $((_left / 60)) 分钟, 跳过登录"
+            sleep 300
+            continue
+        fi
         if is_online; then
             [ "$_was" != "up" ] && log OK "网络正常, 已认证在线。"
             _was="up"
