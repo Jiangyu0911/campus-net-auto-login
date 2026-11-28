@@ -31,7 +31,9 @@ LOGFILE=/var/log/campusnet.log
 : "${TERMINAL_TYPE:=1}"
 : "${WAN_IF:=wan}"
 : "${CHECK_INTERVAL:=30}"
-: "${RETRY:=3}"
+# 每次登录最多重试次数. 注意: do_login 内重试 + 监控 30s 轮询,
+# RETRY=3 时失败态下约每 40 秒发 6 个请求, 可能触发门户限流.
+: "${RETRY:=1}"
 : "${TIMEOUT:=8}"
 : "${WAKE_AFTER_LOGIN:=8}"
 : "${DEBUG:=0}"
